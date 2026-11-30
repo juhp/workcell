@@ -436,6 +436,30 @@ spec = describe "workcell CLI" $ do
       {cwd = Just (project ctx), env = Just $ filter ((/= "XDG_RUNTIME_DIR") . fst) environment})
     doesDirectoryExist (root ctx </> "session-state/workcell/sessions") >>= (`shouldBe` True)
 
+  it "runs without session tracking when the state directory is unsafe" $ \ctx -> do
+    let state = root ctx </> "session-state"
+        records = state </> "workcell/sessions"
+        target = root ctx </> "other directory"
+    createDirectoryIfMissing True (takeDirectory records)
+    createDirectory target
+    createDirectoryLink target records
+    environment <- filter ((/= "XDG_RUNTIME_DIR") . fst) <$> sessionEnvironment ctx
+    (code, out, err) <- invoke ctx (Just True) (Just environment)
+      ["--", "/bin/sh", "-c", "echo command-ran; exit 23"]
+    unless (code == ExitFailure 23) $
+      expectationFailure $ unlines
+        ["expected ExitFailure 23, got " ++ show code, "Workcell executable " ++ binary ctx, err]
+    out `shouldBe` "command-ran\n"
+    err `shouldContain` "running without session tracking"
+    err `shouldContain` ("unsafe session directory: " ++ records)
+    err `shouldNotContain` "bwrap:"
+    let listing = (proc (binary ctx) ["--list"]) {env = Just environment}
+    (listCode, _, listErr) <- capture listing
+    listCode `shouldNotBe` ExitSuccess
+    listErr `shouldContain` ("unsafe session directory: " ++ records)
+    pathIsSymbolicLink records `shouldReturn` True
+    listDirectory target `shouldReturn` []
+
   it "uses writable fixture storage when enclosing TMPDIR points into a read-only mount" $ \ctx -> do
     environment <- getEnvironment
     let temporary = root ctx </> "enclosing temporary directory"

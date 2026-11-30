@@ -19,8 +19,12 @@ import Sandbox (NetworkMode(..))
 import Session (Session(..), SessionDetails(..), findSession, validSession)
 import Util (invalid, ownerNamespace, procPath, shellQuote, withDescriptors)
 
-enterSession :: Bool -> Maybe String -> Bool -> [String] -> IO ()
-enterSession dry ident root command = do
+enterSession :: Bool -> Bool -> [String] -> IO ()
+enterSession dry root idcmd = do
+  let (ident,command) =
+        case idcmd of
+          [] -> (Nothing,[])
+          (h:t) -> (Just h,t)
   record <- findSession ident
   interactive <- (&&) <$> hIsTerminalDevice stdin <*> hIsTerminalDevice stdout
   entryCommand <-

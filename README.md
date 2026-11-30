@@ -133,6 +133,10 @@ and returns an error asking for an ID. With no active sessions, it reports an er
 `--root` and `--dryrun` also work without an ID. Supply an explicit ID when passing
 a command.
 
+If the session storage directory is unsafe or unwritable, workcell warns and
+runs without session tracking. To enable listing and entry, set `XDG_RUNTIME_DIR`
+to a private writable directory and use the same setting from both terminals.
+
 ## Requirements
 Linux
 

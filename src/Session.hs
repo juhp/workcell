@@ -30,7 +30,7 @@ import System.FilePath ((</>), isAbsolute, takeFileName)
 import System.IO
   (Handle, hClose, hFlush, hIsTerminalDevice, isEOF, hPutStr, hPutStrLn,
    openBinaryTempFile, stderr, stdin, stdout)
-import System.IO.Error (catchIOError)
+import System.IO.Error (catchIOError, tryIOError)
 import System.Posix.Files
 import System.Posix.User (getEffectiveUserID)
 import System.Timeout (timeout)
@@ -119,10 +119,15 @@ sessionDirectory create = do
         invalid $ "unsafe session directory: " ++ path
 
 withSession :: SessionDetails -> Int -> IO a -> IO a
-withSession details pid action = bracket register cleanup $ const action
+withSession details pid action = do
+  storage <- tryIOError $ sessionDirectory True
+  case storage of
+    Left err -> do
+      warning $ "running without session tracking (" ++ show err ++ ")"
+      action
+    Right directory -> bracket (register directory) cleanup $ const action
   where
-    register = do
-      directory <- sessionDirectory True
+    register directory = do
       commandPID <- timeout (10 * 1000000) (findCommandPID pid) >>= maybe
         (invalid "timed out finding the paused sandbox command") pure
       start <- processStart commandPID

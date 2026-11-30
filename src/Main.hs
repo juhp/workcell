@@ -5,7 +5,6 @@ module Main (main) where
 import Control.Concurrent (myThreadId)
 import Control.Exception (Handler(..), IOException, bracket, catches, throwTo)
 import Control.Monad (void)
-import Data.Maybe (listToMaybe)
 import SimpleCmdArgs
 import System.Exit (ExitCode(..), die)
 import System.Posix.Signals (Handler(CatchOnce), Signal, installHandler, sigHUP, sigTERM)
@@ -18,7 +17,7 @@ import Session (listSessions)
 
 data Mode
   = List
-  | Enter Bool (Maybe String) Bool [String]
+  | Enter Bool Bool [String]
   | Run Options
 
 main :: IO ()
@@ -33,7 +32,7 @@ main =
     dispatch action =
       case action of
         List -> listSessions
-        Enter dry ident root cmd -> enterSession dry ident root cmd
+        Enter dry root args -> enterSession dry root args
         Run opts -> runWorkcell opts
 
 mode :: Parser Mode
@@ -47,12 +46,11 @@ mode =
 -- Share the positional parser so a bare command can use the default run mode.
 sessionMode :: Parser (Bool -> [String] -> Mode)
 sessionMode =
-  (flagLongWith' enter "enter" "Enter an active workcell without sudo"
+  (flagLongWith' Enter "enter" "Enter an active workcell without sudo"
    <*> switchLongWith "root" "Enter as root inside the workcell")
   <|>
   (flagLongWith run run "run" "Run workcell [default command]" <*> options)
   where
-    enter root dry args = Enter dry (listToMaybe args) root (drop 1 args)
     run opts dry args = Run (opts dry args)
 
 -- Turn termination and hangup into exceptions so session/helper brackets
