@@ -234,7 +234,7 @@ findSession Nothing = do
   records <- sessions
   case records of
     [found] -> pure found
-    [] -> invalid "no active sessions in this PID namespace (use workcell list)"
+    [] -> invalid "no active sessions in this PID namespace (use workcell --list)"
     _ -> do
       interactive <- hIsTerminalDevice stdin
       if interactive
@@ -244,11 +244,11 @@ findSession Nothing = do
           hFlush stdout
           invalid "multiple active sessions; specify a session ID"
 findSession (Just ident) = do
-  unless (validID ident) $ invalid "invalid session ID (use workcell list)"
+  unless (validID ident) $ invalid "invalid session ID (use workcell --list)"
   matches <- filter ((== ident) . sessionID) <$> sessions
   case matches of
     [found] -> pure found
-    _ -> invalid $ "unknown or expired session " ++ ident ++ " in this PID namespace (use workcell list)"
+    _ -> invalid $ "unknown or expired session " ++ ident ++ " in this PID namespace (use workcell --list)"
 
 -- Keep the displayed snapshot stable while the user chooses its row number.
 chooseSession :: [Session] -> IO Session

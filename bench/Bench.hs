@@ -27,7 +27,7 @@ main = do
     ]
   where
     run exe test dryrun net = do
-      (code, out, err) <- readProcessWithExitCode exe ("run":net ++ ["--dryrun" | dryrun] ++ ["true"]) ""
+      (code, out, err) <- readProcessWithExitCode exe (net ++ ["--dryrun" | dryrun] ++ ["true"]) ""
       case code of
         ExitSuccess -> pure ()
         ExitFailure n ->

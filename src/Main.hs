@@ -5,6 +5,7 @@ module Main (main) where
 import Control.Concurrent (myThreadId)
 import Control.Exception (Handler(..), IOException, bracket, catches, throwTo)
 import Control.Monad (void)
+import Data.Maybe (listToMaybe)
 import SimpleCmdArgs
 import System.Exit (ExitCode(..), die)
 import System.Posix.Signals (Handler(CatchOnce), Signal, installHandler, sigHUP, sigTERM)
@@ -15,26 +16,39 @@ import Run (Options(..), runWorkcell, NetworkMode(..))
 import Sandbox (NetworkSetupFailure)
 import Session (listSessions)
 
+data Mode
+  = List
+  | Enter Bool (Maybe String) Bool [String]
+  | Run Options
+
 main :: IO ()
 main =
-  simpleCmdArgs' (Just version) "workcell"
+  simpleCmdArgs (Just version) "workcell"
   "Run tools inside bwrap with an isolated home and writable project" $
-  execute <$> subcommands
-    [ Subcommand "list" "List active workcells in this PID namespace" $
-      pure listSessions
-    , Subcommand "enter" "Enter an active workcell" $
-      enterSession
-      <$> switchLongWith "dryrun" "Print the entry command without entering"
-      <*> optional (strArg "SESSION")
-      <*> switchLongWith "root" "Enter as root inside the workcell"
-      <*> many (strArg "[--] COMMAND ARG...")
-    , Subcommand "run" "Run a workcell bwrap session" $
-      runWorkcell <$> options
-    ]
+  execute <$> mode
   where
-    execute action = withTermination action `catches`
+    execute action = withTermination (dispatch action) `catches`
       [Handler $ \err -> die $ "workcell: " ++ show (err :: IOException),
        Handler $ \err -> die $ "workcell: " ++ show (err :: NetworkSetupFailure)]
+    dispatch action =
+      case action of
+        List -> listSessions
+        Enter dry ident root cmd -> enterSession dry ident root cmd
+        Run opts -> runWorkcell opts
+
+mode :: Parser Mode
+mode =
+  (flagLongWith' enter "enter" "Enter an active workcell without sudo"
+   <*> switchLongWith "debug" "Dry run"
+   <*> switchLongWith "root" "Enter as root inside the workcell"
+   <*> many (strArg "[SESSION] [--] COMMAND ARG..."))
+  <|>
+  flagLongWith' List "list" "List active workcells in this PID namespace"
+  <|>
+  (flagLongWith run run "run" "Run workcell [default command]" <*> options)
+  where
+    enter root dry args = Enter dry (listToMaybe args) root (drop 1 args)
+    run opts = Run opts
 
 -- Turn termination and hangup into exceptions so session/helper brackets
 -- can clean up.
@@ -48,6 +62,7 @@ withTermination action =
       bracket (installHandler signal (CatchOnce $ throwTo thread $ ExitFailure code) Nothing)
         (\previous -> void (installHandler signal previous Nothing)) $ const inner
 
+-- Dry-run and positional arguments are parsed once, outside the mode alternatives.
 options :: Parser Options
 options = Options
   <$> optional (strOptionWith 'p' "project" "DIR[:(ro|rw|O)]" "Project access (default: rw; :O for temporary overlay; directory defaults to cwd, excluding HOME and ancestors)")

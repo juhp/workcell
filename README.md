@@ -12,44 +12,38 @@ networking using pasta, falling back to host networking if it fails.
 `$ workcell --version`
 
 ```
-0.1.1
+0.2
 ```
+
+### Starting a workcell
+
+Run `workcell` to start a shell, or `workcell -- COMMAND ARG...` to run a command.
+Use `--` before the command so its options are passed through unchanged.
 
 `$ workcell --help`
 
 ```
 workcell
 
-Usage: workcell [--version] COMMAND
+Usage: workcell [--version]
+                [--enter [--debug] [--root] [[SESSION] [--] COMMAND ARG...] |
+                  --list | [--run] [-p|--project DIR[:(ro|rw|O)]]
+                  [-H|--home DIR] [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
+                  [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus] [--dryrun]
+                  [--share-processes] [--share-filesystem]
+                  [--network-host | --network-none | --network-private]
+                  [[--] COMMAND ARG...]]
 
   Run tools inside bwrap with an isolated home and writable project
 
 Available options:
   -h,--help                Show this help text
   --version                Show version
-
-Available commands:
-  list                     List active workcells in this PID namespace
-  enter                    Enter an active workcell without sudo
-  run                      Run a workcell bwrap session
-```
-
-### `run` command
-The main way to use workcell is to start a bwrap session.
-
-`$ workcell run --help`
-
-```
-Usage: workcell run [-p|--project DIR[:(ro|rw|O)]] [-H|--home DIR]
-                    [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
-                    [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus]
-                    [--dryrun] [--share-processes] [--share-filesystem]
-                    [--network-host | --network-none | --network-private]
-                    [[--] COMMAND ARG...]
-
-  Run a workcell bwrap session
-
-Available options:
+  --enter                  Enter an active workcell without sudo
+  --debug                  Dry run
+  --root                   Enter as root inside the workcell
+  --list                   List active workcells in this PID namespace
+  --run                    Run workcell [default command]
   -p,--project DIR[:(ro|rw|O)]
                            Project access (default: rw; :O for temporary
                            overlay; directory defaults to cwd, excluding HOME
@@ -72,7 +66,6 @@ Available options:
   --network-host           Use host networking
   --network-none           Disable networking except private loopback
   --network-private        Use a private pasta network (attempted by default)
-  -h,--help                Show this help text
 ```
 
 Default networking tries to set up private networking
@@ -85,48 +78,37 @@ For SSSD and other directory accounts, workcell adds missing entries
 for the invoking user and groups to read-only sandbox copies of
 `/etc/passwd` and `/etc/group`.
 
-### `list` and `enter` commands
+### `--list` and `--enter`
 
-Use `workcell list` to list running workcell sessions.
+Use `workcell --list` to list running workcell sessions.
+Use `workcell --enter [SESSION] [--root] [--dryrun] [-- COMMAND ARG...]`
+to join a session without sudo. The session ID is optional when starting a shell;
+supply an explicit ID when passing a command.
 
-Use `workcell enter` to join a session:
-
-`$ workcell enter --help`
-
-```
-Usage: workcell enter [--dryrun] [SESSION] [--root] [[--] COMMAND ARG...]
-
-  Enter an active workcell without sudo
-
-Available options:
-  --dryrun                 Print the entry command without entering
-  --root                   Enter as root inside the workcell
-  -h,--help                Show this help text
-```
-NB Ending the `run` session first currently kills any `enter` one running.
-This could be improved later. Recommend running tmux inside workcell instead.
+Ending the original workcell session currently kills sessions entered through
+`--enter`. Recommend running tmux inside workcell instead.
 
 ## Examples
 
 ```shellsession
-$ workcell run   # open a workcell shell on the cwd
-$ workcell run --project /path/to/project -- git status
-$ workcell run -p /path/to/project:ro -- git diff   # read-only project
-$ workcell run -p /path/to/project:O -- make   # discard project changes on exit
-$ workcell run --home /path/to/sandbox-home   # persistent home, created if missing
-$ workcell run -v ~/.gitconfig -- git status    # mount file ro
-$ workcell run -v ~/.cargo:rw -- cargo build
-$ workcell run -v ~/.config/cabal -v ~/.cache/cabal:rw -v ~/.local/state/cabal:rw -- cabal build --offline
-$ workcell run -v /path/to/data:/tmp/data:ro -- ls /tmp/data
-$ workcell run -v /path/to/data:/tmp/data:O   # temporary writable view of data
-$ workcell run -e LANG -e MY_VAR=hello -- env
-$ workcell run --dryrun -- gcc --version
-$ workcell run --share-processes   # fallback for restricted containers
-$ workcell run --share-filesystem -- ls /var/log   # expose enclosing filesystem read-only
-$ workcell run --network-none   # offline, separate loopback network
-$ workcell run --network-host -- curl localhost:8000   # share enclosing network
-$ workcell run --wayland gtk4-demo
-$ workcell run --x11 xterm
+$ workcell   # open a workcell shell on the cwd
+$ workcell --project /path/to/project -- git status
+$ workcell -p /path/to/project:ro -- git diff   # read-only project
+$ workcell -p /path/to/project:O -- make   # discard project changes on exit
+$ workcell --home /path/to/sandbox-home   # persistent home, created if missing
+$ workcell -v ~/.gitconfig -- git status    # mount file ro
+$ workcell -v ~/.cargo:rw -- cargo build
+$ workcell -v ~/.config/cabal -v ~/.cache/cabal:rw -v ~/.local/state/cabal:rw -- cabal build --offline
+$ workcell -v /path/to/data:/tmp/data:ro -- ls /tmp/data
+$ workcell -v /path/to/data:/tmp/data:O   # temporary writable view of data
+$ workcell -e LANG -e MY_VAR=hello -- env
+$ workcell --dryrun -- gcc --version
+$ workcell --share-processes   # fallback for restricted containers
+$ workcell --share-filesystem -- ls /var/log   # expose enclosing filesystem read-only
+$ workcell --network-none   # offline, separate loopback network
+$ workcell --network-host -- curl localhost:8000   # share enclosing network
+$ workcell --wayland gtk4-demo
+$ workcell --x11 xterm
 ```
 
 `:O` requires a directory and bubblewrap with overlay support. Changes to that
@@ -137,15 +119,15 @@ mount are discarded when the workcell exits; the source directory stays unchange
 From another terminal in the same enclosing environment:
 
 ```sh
-workcell list
-workcell enter                       # use the only active session; starts Bash
-workcell enter s123456               # use an ID from workcell list; starts Bash
-workcell enter s123456 -- git status
-workcell enter s123456 --root        # root inside the workcell
-workcell enter s123456 --dryrun
+workcell --list
+workcell --enter                       # use the only active session; starts Bash
+workcell --enter s123456               # use an ID from workcell --list; starts Bash
+workcell --enter s123456 -- git status
+workcell --enter s123456 --root        # root inside the workcell
+workcell --enter s123456 --dryrun
 ```
 
-The session ID is optional. With one active session, `enter` uses it automatically.
+The session ID is optional. With one active session, `--enter` uses it automatically.
 With multiple sessions and terminal input, it shows a numbered menu and prompts
 for a choice; press Enter to cancel. Without terminal input, it lists the sessions
 and returns an error asking for an ID. With no active sessions, it reports an error.
