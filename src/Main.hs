@@ -38,17 +38,22 @@ main =
 
 mode :: Parser Mode
 mode =
-  (flagLongWith' enter "enter" "Enter an active workcell without sudo"
-   <*> switchLongWith "debug" "Dry run"
-   <*> switchLongWith "root" "Enter as root inside the workcell"
-   <*> many (strArg "[SESSION] [--] COMMAND ARG..."))
-  <|>
   flagLongWith' List "list" "List active workcells in this PID namespace"
+  <|>
+  (sessionMode
+   <*> switchLongWith "dryrun" "Print the command without running it"
+   <*> many (strArg "[SESSION] [--] COMMAND ARG..."))
+
+-- Share the positional parser so a bare command can use the default run mode.
+sessionMode :: Parser (Bool -> [String] -> Mode)
+sessionMode =
+  (flagLongWith' enter "enter" "Enter an active workcell without sudo"
+   <*> switchLongWith "root" "Enter as root inside the workcell")
   <|>
   (flagLongWith run run "run" "Run workcell [default command]" <*> options)
   where
     enter root dry args = Enter dry (listToMaybe args) root (drop 1 args)
-    run opts = Run opts
+    run opts dry args = Run (opts dry args)
 
 -- Turn termination and hangup into exceptions so session/helper brackets
 -- can clean up.
@@ -62,8 +67,7 @@ withTermination action =
       bracket (installHandler signal (CatchOnce $ throwTo thread $ ExitFailure code) Nothing)
         (\previous -> void (installHandler signal previous Nothing)) $ const inner
 
--- Dry-run and positional arguments are parsed once, outside the mode alternatives.
-options :: Parser Options
+options :: Parser (Bool -> [String] -> Options)
 options = Options
   <$> optional (strOptionWith 'p' "project" "DIR[:(ro|rw|O)]" "Project access (default: rw; :O for temporary overlay; directory defaults to cwd, excluding HOME and ancestors)")
   <*> optional (strOptionWith 'H' "home" "DIR" "Persistent writable home (created if missing)")
@@ -72,10 +76,8 @@ options = Options
   <*> switchLongWith "wayland" "Expose the Wayland display socket for graphical applications"
   <*> switchLongWith "x11" "Expose the local X11 display socket and authentication file"
   <*> switchLongWith "dbus" "Expose the desktop D-Bus session socket (unfiltered)"
-  <*> switchLongWith "dryrun" "Print the bubblewrap command without changing files"
   <*> switchLongWith "share-processes" "Share enclosing processes and /proc instead of isolating them"
   <*> switchLongWith "share-filesystem" "Expose the enclosing filesystem read-only, retaining isolated home"
   <*> optional (flagLongWith' HostNetwork "network-host" "Use host networking" <|>
                 flagLongWith' NoNetwork "network-none" "Disable networking except private loopback" <|>
                 flagLongWith' PrivateNetwork "network-private" "Use a private pasta network (attempted by default)")
-  <*> many (strArg "[--] COMMAND ARG...")

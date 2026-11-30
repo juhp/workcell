@@ -248,6 +248,10 @@ spec = describe "workcell CLI" $ do
         explicit <- successful =<< sessionInvoke ctx (["--enter", ident, "--dryrun"] ++ flags)
         automatic <- successful =<< sessionInvoke ctx (["--enter", "--dryrun"] ++ flags)
         automatic `shouldBe` explicit
+        early <- successful =<< sessionInvoke ctx (["--dryrun", "--enter", ident] ++ flags)
+        early `shouldBe` explicit
+        debug <- successful =<< sessionInvoke ctx (["--enter", ident, "--debug"] ++ flags)
+        debug `shouldBe` explicit
 
   it "tracks concurrent sessions and removes records on termination" $ \ctx -> do
     withRunningSession ctx [] $ \first -> do
@@ -484,11 +488,13 @@ spec = describe "workcell CLI" $ do
     forM_ ["--list", "--enter", "--root", "--volume"] $ \name -> topHelp `shouldContain` name
     topHelp `shouldNotContain` "Available commands:"
     forM_ [["--list", "--enter"], ["--root"], ["--enter", "--volume", "/tmp"],
-           ["--list", "--dryrun"]] $ \args -> do
+           ["--list", "--dryrun"], ["--list", "/bin/true"]] $ \args -> do
       (code, _, _) <- sessionInvoke ctx args
       code `shouldSatisfy` (/= ExitSuccess)
-    bare <- successful =<< sessionInvoke ctx ["/bin/true", "--dryrun"]
-    bare `shouldContain` "'--' '/bin/true'"
+    forM_ [["/bin/true", "--dryrun"], ["--dryrun", "--", "/bin/true"],
+           ["--run", "--dryrun", "--", "/bin/true"]] $ \args -> do
+      preview <- successful =<< sessionInvoke ctx args
+      preview `shouldContain` "'--' '/bin/true'"
     out <- success ctx ["--dryrun"]
     out `shouldContain` "'--' '/bin/bash'"
     out `shouldContain` "'--unshare-pid'"
@@ -918,6 +924,53 @@ spec = describe "workcell CLI" $ do
       \(_, _, _, handle) -> do
         pid <- getPid handle >>= maybe (fail "sleep exited unexpectedly") pure
         shell ctx "[ ! -d \"/proc/$1\" ]" [show pid]
+
+  it "isolates processes as UID 0 without CAP_SYS_ADMIN" $ \ctx -> do
+    unshare <- findExecutable "unshare" >>= maybe (pendingWith "unshare unavailable" >> fail "unreachable") pure
+    setpriv <- findExecutable "setpriv" >>= maybe (pendingWith "setpriv unavailable" >> fail "unreachable") pure
+    bwrap <- findExecutable "bwrap" >>= maybe (fail "bwrap disappeared") pure
+    environment <- sessionEnvironment ctx
+    let run program args = capture $
+          (proc unshare (["--user", "--map-root-user", "--", setpriv,
+                          "--bounding-set=-sys_admin", program] ++ args))
+          {cwd = Just (project ctx), env = Just environment}
+    (code, _, err) <- run bwrap
+      ["--unshare-user", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev",
+       "--unshare-pid", "--proc", "/proc", "--", "/bin/true"]
+    unless (code == ExitSuccess) $ pendingWith $ "nested Bubblewrap fixture unavailable: " ++ err
+    dry <- successful =<< run (binary ctx) ["--network-host", "--dryrun"]
+    dry `shouldContain` "'--unshare-user'"
+    expected <- readSymbolicLink "/proc/self/ns/pid"
+    out <- successful =<< run (binary ctx) ["--network-host", "--", "/bin/sh", "-c",
+      "id -u; readlink /proc/self/ns/pid"]
+    case lines out of
+      ["0", namespace] -> do
+        namespace `shouldSatisfy` ("pid:[" `isPrefixOf`)
+        namespace `shouldNotBe` expected
+      _ -> expectationFailure $ "expected UID 0 and a PID namespace, got " ++ show out
+
+  it "reports a blocked base sandbox before suggesting namespace sharing" $ \ctx -> do
+    let tools = root ctx </> "tools"
+        bwrap = tools </> "bwrap"
+        supplied = root ctx </> "must not be created"
+        baseError = "bwrap: Creating new namespace failed: Operation not permitted"
+    createDirectory tools
+    writeFile bwrap $ unlines
+      ["#!/bin/sh", "case \" $* \" in",
+       "  *' --unshare-pid '*) echo 'private PID probe failed' >&2 ;;",
+       "  *) echo '" ++ baseError ++ "' >&2 ;;", "esac", "exit 1"]
+    setFileMode bwrap 0o700
+    environment <- getEnvironment
+    let envs = setVariables [("PATH", tools)] environment
+    (code, _, err) <- invokeDefault ctx (Just False) (Just envs)
+      ["-H", supplied, "--", "/bin/sh", "-c", "touch command-ran"]
+    code `shouldNotBe` ExitSuccess
+    err `shouldContain` "bubblewrap could not initialize the filesystem sandbox"
+    err `shouldContain` baseError
+    err `shouldNotContain` "--share-processes"
+    err `shouldNotContain` "falling back"
+    doesPathExist supplied `shouldReturn` False
+    doesPathExist (project ctx </> "command-ran") `shouldReturn` False
 
   it "fails without side effects when private proc is unavailable" $ \ctx -> do
     when (privateProc ctx) $ pendingWith "private /proc is supported"

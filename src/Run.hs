@@ -37,10 +37,10 @@ data Options = Options
   , waylandOption :: Bool
   , x11Option :: Bool
   , dbusOption :: Bool
-  , dryRun :: Bool
   , shareProcesses :: Bool
   , shareFilesystem :: Bool
   , networkOption :: Maybe NetworkMode
+  , dryRun :: Bool
   , command :: [String]
   }
 
@@ -69,7 +69,8 @@ privateNetwork launch
 
 runWorkcell :: Options -> IO ()
 runWorkcell opts = do
-  planned <- prepare opts
+  userArgs <- userNamespaceArgs
+  planned <- prepare userArgs opts
   if dryRun opts
     then preview opts planned
     else do
@@ -77,8 +78,10 @@ runWorkcell opts = do
     let mode = selectedNetwork planned
         automatic = isNothing (networkOption opts)
     -- Check before creating a persistent home or running the requested command.
-    failure <- probeNamespaces (not $ shareProcesses opts) (mode /= HostNetwork)
+    failure <- probeNamespaces userArgs (not $ shareProcesses opts) (mode /= HostNetwork)
     available <- case failure of
+      Just (BaseSandboxUnavailable err) -> invalid $
+        "bubblewrap could not initialize the filesystem sandbox.\n" ++ err
       Just (ProcessIsolationUnavailable err) -> invalid $
         "private PID namespace and /proc are unavailable in this environment. "
         ++ "Use --share-processes only if sharing enclosing processes is acceptable.\n" ++ err
@@ -91,7 +94,7 @@ runWorkcell opts = do
           | automatic && mode == PrivateNetwork = do
               warning $ "private networking is unavailable (" ++ takeWhile (/= '\n') reason ++
                 "): falling back to host networking"
-              prepare opts {networkOption = Just HostNetwork} >>= launch False
+              prepare userArgs opts {networkOption = Just HostNetwork} >>= launch False
           | otherwise = invalid $
               (if mode == PrivateNetwork then "private networking" else "network isolation")
               ++ " is unavailable. " ++ reason ++ "\n"
@@ -156,8 +159,8 @@ preview opts plan = do
     else mapM_ putStrLn commands
 
 -- Validate paths and construct argv before creating any persistent home.
-prepare :: Options -> IO Launch
-prepare opts = do
+prepare :: [String] -> Options -> IO Launch
+prepare userArgs opts = do
   let mode = fromMaybe PrivateNetwork $ networkOption opts
   (projectPath, projectMode) <-
     case splitMountSpec ReadWriteMount (fromMaybe "." $ projectOption opts) of
@@ -225,7 +228,7 @@ prepare opts = do
                   ("WORKCELL_ACTIVE", "1")] ++ locale
       cmd = if null (command opts)
         then ["/bin/bash"] else command opts
-      beforeSystemFiles = ["--die-with-parent"] ++ filesystem
+      beforeSystemFiles = userArgs ++ ["--die-with-parent"] ++ filesystem
         ++ concatMap (\path -> ["--tmpfs", path]) temporaryRoots
         ++ ["--dev", "/dev"]
         ++ (if shareProcesses opts then ["--ro-bind", "/proc", "/proc"] else privateProcArgs)
@@ -318,9 +321,6 @@ dbusSetup = do
       | isAsciiLower c || isAsciiUpper c || c `elem` ['0'..'9'] || c `elem` "-_/.*\\" =
           (fromIntegral (ord c) :) <$> unescape rest
       | otherwise = Left "unescaped character in D-Bus socket path"
-
-privateProcArgs :: [String]
-privateProcArgs = ["--unshare-pid", "--proc", "/proc"]
 
 defaultPath :: FilePath -> String
 defaultPath home = intercalate ":"

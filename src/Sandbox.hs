@@ -13,6 +13,8 @@ module Sandbox
    runSandbox,
    previewSandbox,
    pastaArguments,
+   userNamespaceArgs,
+   privateProcArgs,
    ProbeFailure(..),
    probeNamespaces,
    checkPrivateNetwork)
@@ -22,9 +24,11 @@ import Control.Concurrent (forkFinally, newEmptyMVar, putMVar, takeMVar, threadD
 import Control.Exception (Exception, Handler(..), bracket, catches, finally, throwIO)
 import Control.Monad.Extra (unless, void, when)
 import Data.Aeson (FromJSON(..), ToJSON(..), eitherDecodeStrict', withObject, withText, (.:))
+import Data.Bits (testBit)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BSC
 import Data.Maybe (isJust, catMaybes)
+import Numeric (readHex)
 import SimpleCmd (cmdFull)
 import System.Directory
   (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, doesPathExist,
@@ -42,6 +46,7 @@ import System.Posix.Files (createNamedPipe)
 import System.Posix.Process (getProcessID)
 import System.Posix.Temp (mkdtemp)
 import System.Posix.Types (Fd)
+import System.Posix.User (getRealUserID)
 import System.Process (CreateProcess(..), StdStream(..), proc)
 import System.Timeout (timeout)
 
@@ -343,28 +348,55 @@ deadline :: String -> IO a -> IO a
 deadline message action = timeout (10 * 1000000) action >>= maybe
   (invalid $ "sandbox startup timed out " ++ message) pure
 
-data ProbeFailure = ProcessIsolationUnavailable String | NetworkIsolationUnavailable String
+-- Bubblewrap implicitly creates a user namespace for non-root callers.
+-- Root without CAP_SYS_ADMIN needs to request it explicitly.
+userNamespaceArgs :: IO [String]
+userNamespaceArgs = do
+  uid <- getRealUserID
+  if uid /= 0 then pure [] else do
+    status <- catchIOError (BSC.readFile "/proc/self/status") $ const $ pure BS.empty
+    let effectiveCaps = [mask | line <- BSC.lines status,
+                                ["CapEff:", value] <- [BSC.words line],
+                                (mask, "") <- readHex (BSC.unpack value)]
+    pure $ case effectiveCaps of
+      [mask] | not (testBit (mask :: Integer) capSysAdmin) -> ["--unshare-user"]
+      _ -> []
+  where
+    capSysAdmin = 21
 
--- One probe for the namespaces a launch needs; a narrower probe only on
--- failure, to report which kind of isolation is unavailable.
-probeNamespaces :: Bool -> Bool -> IO (Maybe ProbeFailure)
-probeNamespaces privateProc privateNet
+privateProcArgs :: [String]
+privateProcArgs = ["--unshare-pid", "--proc", "/proc"]
+
+data ProbeFailure = BaseSandboxUnavailable String
+                  | ProcessIsolationUnavailable String
+                  | NetworkIsolationUnavailable String
+
+-- Probe the namespaces together on the success path. On failure, check the
+-- base mount setup before attributing the error to PID or network isolation.
+probeNamespaces :: [String] -> Bool -> Bool -> IO (Maybe ProbeFailure)
+probeNamespaces userArgs privateProc privateNet
   | not privateProc && not privateNet = pure Nothing
   | otherwise = do
-      (ok, err) <- probe privateProc privateNet
-      if ok then pure Nothing
-        else if privateProc && privateNet then do
-          (procOk, procErr) <- probe True False
-          pure $ Just $ if procOk then NetworkIsolationUnavailable err
-                        else ProcessIsolationUnavailable procErr
-        else pure $ Just $ (if privateProc then ProcessIsolationUnavailable
-                            else NetworkIsolationUnavailable) err
+      failure <- probe $ (if privateProc then privateProcArgs else []) ++
+                         ["--unshare-net" | privateNet]
+      case failure of
+        Nothing -> pure Nothing
+        Just err -> do
+          baseFailure <- probe []
+          case baseFailure of
+            Just baseErr -> pure $ Just $ BaseSandboxUnavailable baseErr
+            Nothing | privateProc && privateNet -> do
+              processFailure <- probe privateProcArgs
+              pure $ Just $ maybe (NetworkIsolationUnavailable err)
+                ProcessIsolationUnavailable processFailure
+            Nothing -> pure $ Just $ if privateProc
+              then ProcessIsolationUnavailable err else NetworkIsolationUnavailable err
   where
-    probe proc' net = do
-      (ok, _, err) <- cmdFull "bwrap" (["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"] ++
-        (if proc' then ["--unshare-pid", "--proc", "/proc"] else []) ++
-        ["--unshare-net" | net] ++ ["--", "/bin/true"]) ""
-      pure (ok, err)
+    probe args = do
+      (ok, _, err) <- cmdFull "bwrap" (userArgs ++
+        ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev"] ++
+        args ++ ["--", "/bin/true"]) ""
+      pure $ if ok then Nothing else Just err
 
 -- Requirements for private networking which can be checked without
 -- launching anything. Returns the reason if it is unavailable.

@@ -26,23 +26,22 @@ Use `--` before the command so its options are passed through unchanged.
 workcell
 
 Usage: workcell [--version]
-                [--enter [--debug] [--root] [[SESSION] [--] COMMAND ARG...] |
-                  --list | [--run] [-p|--project DIR[:(ro|rw|O)]]
-                  [-H|--home DIR] [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
-                  [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus] [--dryrun]
-                  [--share-processes] [--share-filesystem]
-                  [--network-host | --network-none | --network-private]
-                  [[--] COMMAND ARG...]]
+                [--list |
+                  [--enter [--root] | [--run] [-p|--project DIR[:(ro|rw|O)]]
+                    [-H|--home DIR] [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
+                    [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus]
+                    [--share-processes] [--share-filesystem]
+                    [--network-host | --network-none | --network-private]]
+                  [--dryrun] [[SESSION] [--] COMMAND ARG...]]
 
   Run tools inside bwrap with an isolated home and writable project
 
 Available options:
   -h,--help                Show this help text
   --version                Show version
-  --enter                  Enter an active workcell without sudo
-  --debug                  Dry run
-  --root                   Enter as root inside the workcell
   --list                   List active workcells in this PID namespace
+  --enter                  Enter an active workcell without sudo
+  --root                   Enter as root inside the workcell
   --run                    Run workcell [default command]
   -p,--project DIR[:(ro|rw|O)]
                            Project access (default: rw; :O for temporary
@@ -58,7 +57,6 @@ Available options:
   --x11                    Expose the local X11 display socket and
                            authentication file
   --dbus                   Expose the desktop D-Bus session socket (unfiltered)
-  --dryrun                 Print the bubblewrap command without changing files
   --share-processes        Share enclosing processes and /proc instead of
                            isolating them
   --share-filesystem       Expose the enclosing filesystem read-only, retaining
@@ -66,6 +64,7 @@ Available options:
   --network-host           Use host networking
   --network-none           Disable networking except private loopback
   --network-private        Use a private pasta network (attempted by default)
+  --dryrun                 Print the command without running it
 ```
 
 Default networking tries to set up private networking
@@ -140,6 +139,11 @@ Linux
 - bwrap (bubblewrap)
 - pasta (passt)
 - nsenter (util-linux)
+
+In a rootful container where UID 0 lacks `CAP_SYS_ADMIN`, workcell asks
+bubblewrap to create a user namespace. The container must permit nested user
+namespaces and the required mounts. `--share-processes` can help when only
+private PID or `/proc` setup is blocked.
 
 ## Installation
 
