@@ -12,13 +12,8 @@ networking using pasta, falling back to host networking if it fails.
 `$ workcell --version`
 
 ```
-0.2
+0.1.2
 ```
-
-### Starting a workcell
-
-Run `workcell` to start a shell, or `workcell -- COMMAND ARG...` to run a command.
-Use `--` before the command so its options are passed through unchanged.
 
 `$ workcell --help`
 
@@ -26,23 +21,19 @@ Use `--` before the command so its options are passed through unchanged.
 workcell
 
 Usage: workcell [--version]
-                [--list |
-                  [--enter [--root] | [--run] [-p|--project DIR[:(ro|rw|O)]]
-                    [-H|--home DIR] [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
-                    [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus]
-                    [--share-processes] [--share-filesystem]
-                    [--network-host | --network-none | --network-private]]
-                  [--dryrun] [[SESSION] [--] COMMAND ARG...]]
+                [COMMAND | [--dryrun] [-p|--project DIR[:(ro|rw|O)]]
+                  [-H|--home DIR] [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
+                  [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus]
+                  [--share-processes] [--share-filesystem]
+                  [--network-host | --network-none | --network-private]
+                  [[--] CMD ARG...]]
 
-  Run tools inside bwrap with an isolated home and writable project
+  Run inside bwrap with an isolated home and writable project
 
 Available options:
   -h,--help                Show this help text
   --version                Show version
-  --list                   List active workcells in this PID namespace
-  --enter                  Enter an active workcell without sudo
-  --root                   Enter as root inside the workcell
-  --run                    Run workcell [default command]
+  --dryrun                 Print the bubblewrap command without changing files
   -p,--project DIR[:(ro|rw|O)]
                            Project access (default: rw; :O for temporary
                            overlay; directory defaults to cwd, excluding HOME
@@ -64,7 +55,11 @@ Available options:
   --network-host           Use host networking
   --network-none           Disable networking except private loopback
   --network-private        Use a private pasta network (attempted by default)
-  --dryrun                 Print the command without running it
+
+Available commands:
+  list                     List active workcells in this PID namespace
+  enter                    Enter an active workcell
+  run                      Run a workcell bwrap session [default command]
 ```
 
 Default networking tries to set up private networking
@@ -77,15 +72,88 @@ For SSSD and other directory accounts, workcell adds missing entries
 for the invoking user and groups to read-only sandbox copies of
 `/etc/passwd` and `/etc/group`.
 
-### `--list` and `--enter`
+### Starting a workcell
 
-Use `workcell --list` to list running workcell sessions.
-Use `workcell --enter [SESSION] [--root] [--dryrun] [-- COMMAND ARG...]`
-to join a session without sudo. The session ID is optional when starting a shell;
+Run `workcell ...` to start a shell, or
+`workcell -- CMD ARG...` to run a command.
+(The `workcell run` subcommand is optional.)
+
+`$ workcell run --help`
+
+```
+Usage: workcell run [--dryrun] [-p|--project DIR[:(ro|rw|O)]] [-H|--home DIR]
+                    [-v|--volume SOURCE[:DEST][:(ro|rw|O)]]
+                    [-e|--env KEY[=VALUE]] [--wayland] [--x11] [--dbus]
+                    [--share-processes] [--share-filesystem]
+                    [--network-host | --network-none | --network-private]
+                    [[--] CMD ARG...]
+
+  Run a workcell bwrap session [default command]
+
+Available options:
+  --dryrun                 Print the bubblewrap command without changing files
+  -p,--project DIR[:(ro|rw|O)]
+                           Project access (default: rw; :O for temporary
+                           overlay; directory defaults to cwd, excluding HOME
+                           and ancestors)
+  -H,--home DIR            Persistent writable home (created if missing)
+  -v,--volume SOURCE[:DEST][:(ro|rw|O)]
+                           Extra mount (:O for temporary directory overlay;
+                           default: same path, read-only)
+  -e,--env KEY[=VALUE]     Set or pass through an environment variable
+  --wayland                Expose the Wayland display socket for graphical
+                           applications
+  --x11                    Expose the local X11 display socket and
+                           authentication file
+  --dbus                   Expose the desktop D-Bus session socket (unfiltered)
+  --share-processes        Share enclosing processes and /proc instead of
+                           isolating them
+  --share-filesystem       Expose the enclosing filesystem read-only, retaining
+                           isolated home
+  --network-host           Use host networking
+  --network-none           Disable networking except private loopback
+  --network-private        Use a private pasta network (attempted by default)
+  -h,--help                Show this help text
+```
+
+Note these works also without explicit `run`: the `run --help` output above
+is clearer than the earlier `workcell --help` output, which showed
+the other commands available.
+
+### `list` and `enter`
+
+Use `workcell list` to list running workcell sessions.
+Use `workcell enter [--root] [--dryrun] [SESSION] [-- COMMAND ARG...]`
+to join a session without sudo.
+The session ID is optional when starting a shell;
 supply an explicit ID when passing a command.
 
 Ending the original workcell session currently kills sessions entered through
-`--enter`. Recommend running tmux inside workcell instead.
+`enter`. Recommend running tmux inside workcell instead.
+
+`$ workcell list -h`
+
+```
+Usage: workcell list
+
+  List active workcells in this PID namespace
+
+Available options:
+  -h,--help                Show this help text
+```
+
+`$ workcell enter -h`
+
+```
+Usage: workcell enter [--dryrun] [--root] [SESSION [--] CMD ARG...]
+
+  Enter an active workcell
+
+Available options:
+  --dryrun                 Print the entry command without entering
+  --root                   Enter as root inside the workcell
+  -h,--help                Show this help text
+```
 
 ## Examples
 
@@ -118,15 +186,15 @@ mount are discarded when the workcell exits; the source directory stays unchange
 From another terminal in the same enclosing environment:
 
 ```sh
-workcell --list
-workcell --enter                       # use the only active session; starts Bash
-workcell --enter s123456               # use an ID from workcell --list; starts Bash
-workcell --enter s123456 -- git status
-workcell --enter s123456 --root        # root inside the workcell
-workcell --enter s123456 --dryrun
+workcell list
+workcell enter                       # use the only active session; starts Bash
+workcell enter s123456               # use an ID from workcell list; starts Bash
+workcell enter s123456 -- git status
+workcell enter s123456 --root        # root inside the workcell
+workcell enter s123456 --dryrun
 ```
 
-The session ID is optional. With one active session, `--enter` uses it automatically.
+The session ID is optional. With one active session, `enter` uses it automatically.
 With multiple sessions and terminal input, it shows a numbered menu and prompts
 for a choice; press Enter to cancel. Without terminal input, it lists the sessions
 and returns an error asking for an ID. With no active sessions, it reports an error.

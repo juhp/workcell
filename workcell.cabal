@@ -1,6 +1,6 @@
 cabal-version:       2.2
 name:                workcell
-version:             0.2
+version:             0.1.2
 synopsis:            Linux tool and project isolation using bubblewrap
 description:
         Run tools with a read-only filesystem, isolated home,

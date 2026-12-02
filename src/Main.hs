@@ -15,43 +15,27 @@ import Run (Options(..), runWorkcell, NetworkMode(..))
 import Sandbox (NetworkSetupFailure)
 import Session (listSessions)
 
-data Mode
-  = List
-  | Enter Bool Bool [String]
-  | Run Options
-
 main :: IO ()
 main =
-  simpleCmdArgs (Just version) "workcell"
-  "Run tools inside bwrap with an isolated home and writable project" $
-  execute <$> mode
+  simpleCmdArgs' (Just version) "workcell"
+  "Run inside bwrap with an isolated home and writable project" $
+  execute <$> (commands <|> run)
   where
-    execute action = withTermination (dispatch action) `catches`
+    commands = subcommands
+      [ Subcommand "list" "List active workcells in this PID namespace" $
+        pure listSessions
+      , Subcommand "enter" "Enter an active workcell" $
+        enterSession
+        <$> switchLongWith "dryrun" "Print the entry command without entering"
+        <*> switchLongWith "root" "Enter as root inside the workcell"
+        <*> many (strArg "SESSION [--] CMD ARG...")
+      , Subcommand "run" "Run a workcell bwrap session [default command]" run
+      ]
+    run = runWorkcell <$> options
+
+    execute action = withTermination action `catches`
       [Handler $ \err -> die $ "workcell: " ++ show (err :: IOException),
        Handler $ \err -> die $ "workcell: " ++ show (err :: NetworkSetupFailure)]
-    dispatch action =
-      case action of
-        List -> listSessions
-        Enter dry root args -> enterSession dry root args
-        Run opts -> runWorkcell opts
-
-mode :: Parser Mode
-mode =
-  flagLongWith' List "list" "List active workcells in this PID namespace"
-  <|>
-  (sessionMode
-   <*> switchLongWith "dryrun" "Print the command without running it"
-   <*> many (strArg "[SESSION] [--] COMMAND ARG..."))
-
--- Share the positional parser so a bare command can use the default run mode.
-sessionMode :: Parser (Bool -> [String] -> Mode)
-sessionMode =
-  (flagLongWith' Enter "enter" "Enter an active workcell without sudo"
-   <*> switchLongWith "root" "Enter as root inside the workcell")
-  <|>
-  (flagLongWith run run "run" "Run workcell [default command]" <*> options)
-  where
-    run opts dry args = Run (opts dry args)
 
 -- Turn termination and hangup into exceptions so session/helper brackets
 -- can clean up.
@@ -65,9 +49,10 @@ withTermination action =
       bracket (installHandler signal (CatchOnce $ throwTo thread $ ExitFailure code) Nothing)
         (\previous -> void (installHandler signal previous Nothing)) $ const inner
 
-options :: Parser (Bool -> [String] -> Options)
+options :: Parser Options
 options = Options
-  <$> optional (strOptionWith 'p' "project" "DIR[:(ro|rw|O)]" "Project access (default: rw; :O for temporary overlay; directory defaults to cwd, excluding HOME and ancestors)")
+  <$> switchLongWith "dryrun" "Print the bubblewrap command without changing files"
+  <*> optional (strOptionWith 'p' "project" "DIR[:(ro|rw|O)]" "Project access (default: rw; :O for temporary overlay; directory defaults to cwd, excluding HOME and ancestors)")
   <*> optional (strOptionWith 'H' "home" "DIR" "Persistent writable home (created if missing)")
   <*> many (strOptionWith 'v' "volume" "SOURCE[:DEST][:(ro|rw|O)]" "Extra mount (:O for temporary directory overlay; default: same path, read-only)")
   <*> many (strOptionWith 'e' "env" "KEY[=VALUE]" "Set or pass through an environment variable")
@@ -79,3 +64,4 @@ options = Options
   <*> optional (flagLongWith' HostNetwork "network-host" "Use host networking" <|>
                 flagLongWith' NoNetwork "network-none" "Disable networking except private loopback" <|>
                 flagLongWith' PrivateNetwork "network-private" "Use a private pasta network (attempted by default)")
+  <*> many (strArg "[--] CMD ARG...")

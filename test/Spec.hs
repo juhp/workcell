@@ -1,7 +1,8 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
--- SPDX-License-Identifier: LGPL-2.1-or-later
+
 module Main (main) where
 
 import Control.Exception (bracket, throwIO, throwTo)
@@ -229,62 +230,60 @@ spec = describe "workcell CLI" $ do
         success ctx ["--", "id", "-gn"] `shouldReturn` groupName group ++ "\n"
 
   it "enters no unknown session" $ \ctx -> do
-    sessionInvoke ctx ["--list"] >>= successful >>= (`shouldBe` "")
-    (code1, _, emptyError) <- sessionInvoke ctx ["--enter"]
+    sessionInvoke ctx ["list"] >>= successful >>= (`shouldBe` "")
+    (code1, _, emptyError) <- sessionInvoke ctx ["enter"]
     code1 `shouldNotBe` ExitSuccess
     emptyError `shouldContain` "no active sessions"
-    emptyError `shouldContain` "workcell --list"
-    (code2, _, err) <- sessionInvoke ctx ["--enter", "s123"]
+    emptyError `shouldContain` "workcell list"
+    (code2, _, err) <- sessionInvoke ctx ["enter", "s123"]
     code2 `shouldNotBe` ExitSuccess
     err `shouldContain` "unknown or expired"
-    err `shouldContain` "workcell --list"
+    err `shouldContain` "workcell list"
     doesDirectoryExist (project ctx </> "unwanted") >>= (`shouldBe` False)
 
   it "automatically enters the only active session, including root and dry-run modes" $ \ctx -> do
     withRunningSession ctx [] $ \ident -> do
-      sessionInvoke ctx ["--enter"] >>= successful >>= (`shouldBe` "")
-      sessionInvoke ctx ["--enter", "--root"] >>= successful >>= (`shouldBe` "")
+      sessionInvoke ctx ["enter"] >>= successful >>= (`shouldBe` "")
+      sessionInvoke ctx ["enter", "--root"] >>= successful >>= (`shouldBe` "")
       forM_ [[], ["--root"]] $ \flags -> do
-        explicit <- successful =<< sessionInvoke ctx (["--enter", ident, "--dryrun"] ++ flags)
-        automatic <- successful =<< sessionInvoke ctx (["--enter", "--dryrun"] ++ flags)
+        explicit <- successful =<< sessionInvoke ctx (["enter", ident, "--dryrun"] ++ flags)
+        automatic <- successful =<< sessionInvoke ctx (["enter", "--dryrun"] ++ flags)
         automatic `shouldBe` explicit
-        early <- successful =<< sessionInvoke ctx (["--dryrun", "--enter", ident] ++ flags)
+        early <- successful =<< sessionInvoke ctx (["enter", "--dryrun", ident] ++ flags)
         early `shouldBe` explicit
-        debug <- successful =<< sessionInvoke ctx (["--enter", ident, "--debug"] ++ flags)
-        debug `shouldBe` explicit
 
   it "tracks concurrent sessions and removes records on termination" $ \ctx -> do
     withRunningSession ctx [] $ \first -> do
       withRunningSession ctx [] $ \second -> do
         first `shouldNotBe` second
-        listing <- successful =<< sessionInvoke ctx ["--list"]
+        listing <- successful =<< sessionInvoke ctx ["list"]
         forM_ [[], ["--dryrun"], ["--root"]] $ \flags -> do
-          (code, output, err) <- sessionInvoke ctx ("--enter" : flags)
+          (code, output, err) <- sessionInvoke ctx ("enter" : flags)
           code `shouldNotBe` ExitSuccess
           output `shouldBe` listing
           err `shouldContain` "multiple active sessions; specify a session ID"
-        preview <- successful =<< sessionInvoke ctx ["--enter", first, "--dryrun"]
+        preview <- successful =<< sessionInvoke ctx ["enter", first, "--dryrun"]
         preview `shouldContain` "nsenter"
-        output <- successful =<< sessionInvoke ctx ["--list"]
+        output <- successful =<< sessionInvoke ctx ["list"]
         output `shouldContain` first
         output `shouldContain` second
         output `shouldContain` project ctx
         output `shouldContain` "host"
-      output <- successful =<< sessionInvoke ctx ["--list"]
+      output <- successful =<< sessionInvoke ctx ["list"]
       output `shouldContain` first
       length (lines output) `shouldBe` 2
-    sessionInvoke ctx ["--list"] >>= successful >>= (`shouldBe` "")
     sessionRecordPaths ctx >>= (`shouldBe` [])
+    sessionInvoke ctx ["list"] >>= successful >>= (`shouldBe` "")
 
   it "offers a numbered session menu and validates choices on terminal input" $ \ctx -> do
     withRunningSession ctx [] $ \_ ->
       withRunningSession ctx [] $ \_ -> do
-        listing <- successful =<< sessionInvoke ctx ["--list"]
+        listing <- successful =<< sessionInvoke ctx ["list"]
         let identifiers = [ident | row <- drop 1 $ lines listing, ident:_ <- [words row]]
         length identifiers `shouldBe` 2
         forM_ (zip [1 :: Int ..] identifiers) $ \(index, ident) ->
           forM_ [[], ["--root"]] $ \flags -> do
-            expected <- successful =<< sessionInvoke ctx (["--enter", ident, "--dryrun"] ++ flags)
+            expected <- successful =<< sessionInvoke ctx (["enter", ident, "--dryrun"] ++ flags)
             (code, output, menu) <- menuInvoke ctx flags ("bad\n0\n3\n" ++ show index ++ "\n")
             code `shouldBe` ExitSuccess
             output `shouldBe` expected
@@ -302,13 +301,13 @@ spec = describe "workcell CLI" $ do
     helper <- findExecutable "nsenter"
     when (isNothing helper) $ pendingWith "nsenter unavailable"
     withRunningSession ctx ["-e", "ENTRY_VALUE=hello world"] $ \ident -> do
-      preview <- successful =<< sessionInvoke ctx ["--enter", ident, "--dryrun"]
+      preview <- successful =<< sessionInvoke ctx ["enter", ident, "--dryrun"]
       preview `shouldContain` "nsenter"
       preview `shouldContain` "--mount="
-      out <- successful =<< sessionInvoke ctx ["--enter", ident, "--", "/bin/sh", "-c",
+      out <- successful =<< sessionInvoke ctx ["enter", ident, "--", "/bin/sh", "-c",
         "printf '%s\\n' \"$WORKCELL_ACTIVE\" \"$ENTRY_VALUE\" \"$PWD\" \"$1\"; test -f entry-home-marker; test -f \"$HOME/entry-home-marker\"", "check", "literal argument"]
       lines out `shouldBe` ["1", "hello world", project ctx, "literal argument"]
-      (code, _, _) <- sessionInvoke ctx ["--enter", ident, "--", "/bin/sh", "-c", "exit 23"]
+      (code, _, _) <- sessionInvoke ctx ["enter", ident, "--", "/bin/sh", "-c", "exit 23"]
       code `shouldBe` ExitFailure 23
 
   it "enters as the original user or namespace root in both process modes" $ \ctx -> do
@@ -325,14 +324,14 @@ spec = describe "workcell CLI" $ do
           Object object | Just (Number number) <- KM.lookup "sessionPID" object -> pure (round number :: Int)
           _ -> fail "session record has no PID"
         namespace <- readSymbolicLink $ "/proc/" ++ show pid ++ "/ns/user"
-        out <- successful =<< sessionInvoke ctx ["--enter", ident, "--", "/bin/sh", "-c",
+        out <- successful =<< sessionInvoke ctx ["enter", ident, "--", "/bin/sh", "-c",
           "id -u; id -g; readlink /proc/self/ns/user"]
         lines out `shouldBe` [show uid, show gid, namespace]
-        rooted <- successful =<< sessionInvoke ctx ["--enter", ident, "--root", "--", "/bin/sh", "-c",
+        rooted <- successful =<< sessionInvoke ctx ["enter", ident, "--root", "--", "/bin/sh", "-c",
           "id -u; id -g; touch root-owned-marker; echo \"$WORKCELL_ACTIVE\""]
         lines rooted `shouldBe` ["0", "0", "1"]
         getFileStatus (project ctx </> "root-owned-marker") >>= (`shouldBe` uid) . fileOwner
-        preview <- successful =<< sessionInvoke ctx ["--enter", ident, "--root", "--dryrun"]
+        preview <- successful =<< sessionInvoke ctx ["enter", ident, "--root", "--dryrun"]
         preview `shouldContain` "nsenter"
 
   it "enters with a usable terminal and preserves input, arguments, and exit status" $ \ctx -> do
@@ -349,7 +348,7 @@ spec = describe "workcell CLI" $ do
       forM_ [([], show uid, show gid), (["--root"], "0", "0")] $ \(flags, expectedUID, expectedGID) ->
         bracket open close $ \(master, slave) -> do
           let invocation = (proc (binary ctx)
-                (["--enter", ident] ++ flags ++ ["--", "/bin/sh", "-c", unlines
+                (["enter", ident] ++ flags ++ ["--", "/bin/sh", "-c", unlines
                  ["set -eu", "test -t 0 && test -t 1 && test -t 2",
                   "device=$(tty); test -c \"$device\"",
                   "stty -F /dev/tty -a >/dev/null", "stty -echo", "printf 'ready\\n'",
@@ -384,15 +383,15 @@ spec = describe "workcell CLI" $ do
         case value of
           Object object -> BL.writeFile path $ encode $ Object $ KM.insert key (String text) object
           _ -> expectationFailure "invalid session record"
-        sessionInvoke ctx ["--list"] >>= successful >>= (`shouldBe` "")
-        (code, _, _) <- sessionInvoke ctx ["--enter", ident]
+        sessionInvoke ctx ["list"] >>= successful >>= (`shouldBe` "")
+        (code, _, _) <- sessionInvoke ctx ["enter", ident]
         code `shouldNotBe` ExitSuccess
       BS.writeFile path bytes
       setFileMode path 0o644
-      sessionInvoke ctx ["--list"] >>= successful >>= (`shouldBe` "")
+      sessionInvoke ctx ["list"] >>= successful >>= (`shouldBe` "")
       setFileMode path 0o600
       writeFile path "invalid JSON"
-      sessionInvoke ctx ["--list"] >>= successful >>= (`shouldBe` "")
+      sessionInvoke ctx ["list"] >>= successful >>= (`shouldBe` "")
 
   it "scopes discovery to the caller's PID namespace" $ \ctx -> do
     withRunningSession ctx [] $ \_ -> do
@@ -402,7 +401,7 @@ spec = describe "workcell CLI" $ do
       case paths of
         [path] -> copyFile path (other </> "s999")
         _ -> fail "expected one session record"
-      output <- successful =<< sessionInvoke ctx ["--list"]
+      output <- successful =<< sessionInvoke ctx ["list"]
       length (lines output) `shouldBe` 2
       output `shouldNotContain` "s999"
 
@@ -411,9 +410,9 @@ spec = describe "workcell CLI" $ do
       pid <- getPid handle >>= maybe (fail "supervisor exited unexpectedly") pure
       signalProcess sigKILL pid
       _ <- waitForProcess handle
-      sessionInvoke ctx ["--list"] >>= successful >>= (`shouldBe` "")
+      sessionInvoke ctx ["list"] >>= successful >>= (`shouldBe` "")
       sessionRecordPaths ctx >>= (`shouldBe` [])
-      (code, _, _) <- sessionInvoke ctx ["--enter", ident]
+      (code, _, _) <- sessionInvoke ctx ["enter", ident]
       code `shouldNotBe` ExitSuccess
 
   it "removes records after normal exit and creates none for failed setup or dry runs" $ \ctx -> do
@@ -453,7 +452,7 @@ spec = describe "workcell CLI" $ do
     err `shouldContain` "running without session tracking"
     err `shouldContain` ("unsafe session directory: " ++ records)
     err `shouldNotContain` "bwrap:"
-    let listing = (proc (binary ctx) ["--list"]) {env = Just environment}
+    let listing = (proc (binary ctx) ["list"]) {env = Just environment}
     (listCode, _, listErr) <- capture listing
     listCode `shouldNotBe` ExitSuccess
     listErr `shouldContain` ("unsafe session directory: " ++ records)
@@ -475,10 +474,10 @@ spec = describe "workcell CLI" $ do
   it "enters offline namespaces and respects shared process mode" $ \ctx -> do
     unless (privateNet ctx) $ pendingWith "network namespaces unavailable"
     withRunningSession ctx ["--network-none", "--share-processes"] $ \ident -> do
-      preview <- successful =<< sessionInvoke ctx ["--enter", ident, "--dryrun"]
+      preview <- successful =<< sessionInvoke ctx ["enter", ident, "--dryrun"]
       preview `shouldContain` "--net="
       preview `shouldNotContain` "--pid="
-      out <- successful =<< sessionInvoke ctx ["--enter", ident, "--", "/bin/sh", "-c",
+      out <- successful =<< sessionInvoke ctx ["enter", ident, "--", "/bin/sh", "-c",
         "readlink /proc/self/ns/net"]
       out `shouldContain` "net:["
 
@@ -488,7 +487,7 @@ spec = describe "workcell CLI" $ do
     executable <- getExecutablePath
     environment <- sessionEnvironment ctx
     let waitListed = do
-          output <- successful =<< sessionInvoke ctx ["--list"]
+          output <- successful =<< sessionInvoke ctx ["list"]
           case drop 1 $ lines output of
             row:_ | ident:_ <- words row -> pure ident
             _ -> threadDelay 10000 >> waitListed
@@ -499,7 +498,7 @@ spec = describe "workcell CLI" $ do
       (\(_, _, _, handle) -> terminateProcess handle >> waitForProcess handle >> pure ()) $ \_ -> do
         found <- timeout (5 * 1000000) waitListed
         ident <- maybe (fail "private session was not registered") pure found
-        output <- successful =<< sessionInvoke ctx ["--enter", ident, "--", "/bin/sh", "-c",
+        output <- successful =<< sessionInvoke ctx ["enter", ident, "--", "/bin/sh", "-c",
           "cat /tmp/workcell-test-resolv; readlink /proc/self/ns/net; readlink /proc/self/ns/pid"]
         output `shouldContain` "nameserver 169.254.1.1"
         outerNet <- readSymbolicLink "/proc/self/ns/net"
@@ -509,14 +508,18 @@ spec = describe "workcell CLI" $ do
 
   it "provides help, shell defaults, and distinct dry-run modes" $ \ctx -> do
     topHelp <- successful =<< sessionInvoke ctx ["--help"]
-    forM_ ["--list", "--enter", "--root", "--volume"] $ \name -> topHelp `shouldContain` name
-    topHelp `shouldNotContain` "Available commands:"
-    forM_ [["--list", "--enter"], ["--root"], ["--enter", "--volume", "/tmp"],
-           ["--list", "--dryrun"], ["--list", "/bin/true"]] $ \args -> do
+    forM_ ["list", "enter", "run", "--volume"] $ \name -> topHelp `shouldContain` name
+    topHelp `shouldContain` "Available commands:"
+    enterHelp <- successful =<< sessionInvoke ctx ["enter", "--help"]
+    forM_ ["Usage: workcell enter", "--root", "--dryrun"] $ \entry -> enterHelp `shouldContain` entry
+    runHelp <- successful =<< sessionInvoke ctx ["run", "--help"]
+    forM_ ["Usage: workcell run", "--volume", "--dryrun"] $ \entry -> runHelp `shouldContain` entry
+    forM_ [["list", "enter"], ["--root"], ["enter", "--volume", "/tmp"],
+           ["list", "--dryrun"], ["list", "/bin/true"]] $ \args -> do
       (code, _, _) <- sessionInvoke ctx args
       code `shouldSatisfy` (/= ExitSuccess)
-    forM_ [["/bin/true", "--dryrun"], ["--dryrun", "--", "/bin/true"],
-           ["--run", "--dryrun", "--", "/bin/true"]] $ \args -> do
+    forM_ [["--dryrun", "/bin/true"], ["--dryrun", "--", "/bin/true"],
+           ["run", "--dryrun", "--", "/bin/true"]] $ \args -> do
       preview <- successful =<< sessionInvoke ctx args
       preview `shouldContain` "'--' '/bin/true'"
     out <- success ctx ["--dryrun"]
@@ -666,11 +669,11 @@ spec = describe "workcell CLI" $ do
     bracket (createProcess invocation)
       (\(_, _, _, handle) -> terminateProcess handle >> waitForProcess handle >> pure ()) $ \_ -> do
         waitUntil $ doesFileExist (project ctx </> "auto-ready")
-        listing <- successful =<< sessionInvoke ctx ["--list"]
+        listing <- successful =<< sessionInvoke ctx ["list"]
         length (lines listing) `shouldBe` 2
         listing `shouldContain` "host"
         listing `shouldNotContain` "private"
-        preview <- successful =<< sessionInvoke ctx ["--enter", "--dryrun"]
+        preview <- successful =<< sessionInvoke ctx ["enter", "--dryrun"]
         preview `shouldNotContain` "--net="
 
   it "terminates private networking when its command is terminated" $ \ctx -> do
@@ -1338,7 +1341,7 @@ spec = describe "workcell CLI" $ do
       lines out `shouldBe` ["0", "1", "2", "3"]
 
   it "forwards arguments without interpreting options or shell syntax" $ \ctx -> do
-    let args = ["run", "enter", "list", "--list", "--enter", "--root", "--home", "-p", "", "a b", "'", "$HOME", "`uname`", "line\nbreak"]
+    let args = ["run", "enter", "list", "list", "enter", "--root", "--home", "-p", "", "a b", "'", "$HOME", "`uname`", "line\nbreak"]
     success ctx (["--", "/usr/bin/printf", "%s\\0"] ++ args)
       >>= (`shouldBe` concatMap (++ "\0") args)
 
@@ -1668,7 +1671,7 @@ menuInvoke ctx flags answer = do
         (,) <$> Posix.fdToHandle master <*> Posix.fdToHandle slave
       close (master, slave) = hClose master >> hClose slave
   result <- timeout (5 * 1000000) $ bracket open close $ \(master, slave) -> do
-    let invocation = (proc (binary ctx) (["--enter", "--dryrun"] ++ flags))
+    let invocation = (proc (binary ctx) (["enter", "--dryrun"] ++ flags))
           {cwd = Just (project ctx), env = Just environment,
            std_in = UseHandle slave, std_out = CreatePipe, std_err = CreatePipe}
     bracket (createProcess invocation)
@@ -1698,7 +1701,7 @@ withRunningSession ctx extra action =
 withRunningSessionHandle :: Context -> [String] -> (String -> ProcessHandle -> IO a) -> IO a
 withRunningSessionHandle ctx extra action = do
   environment <- sessionEnvironment ctx
-  existing <- lines <$> (successful =<< sessionInvoke ctx ["--list"])
+  existing <- lines <$> (successful =<< sessionInvoke ctx ["list"])
   let args = ["--network-host" | not (hasNetworkOption extra)] ++
              ["--share-processes" | not (privateProc ctx) && "--share-processes" `notElem` extra] ++
              ["-H", root ctx </> "session-home"] ++ extra ++
@@ -1715,7 +1718,7 @@ withRunningSessionHandle ctx extra action = do
       case status of
         Just code -> fail $ "workcell exited before registration: " ++ show code
         Nothing -> pure ()
-      output <- successful =<< sessionInvoke ctx ["--list"]
+      output <- successful =<< sessionInvoke ctx ["list"]
       marker <- doesFileExist $ project ctx </> "entry-home-marker"
       -- Select the most recently added record, rather than an existing session.
       case filter (`notElem` existing) (drop 1 $ lines output) of

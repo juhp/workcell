@@ -30,7 +30,8 @@ import Session (SessionDetails(..), withSession)
 import Util (invalid, shellQuote)
 
 data Options = Options
-  { projectOption :: Maybe FilePath
+  { dryRun :: Bool
+  , projectOption :: Maybe FilePath
   , homeOption :: Maybe FilePath
   , volumeOptions :: [String]
   , environmentOptions :: [String]
@@ -40,7 +41,6 @@ data Options = Options
   , shareProcesses :: Bool
   , shareFilesystem :: Bool
   , networkOption :: Maybe NetworkMode
-  , dryRun :: Bool
   , command :: [String]
   }
 
@@ -90,6 +90,7 @@ runWorkcell opts = do
       Nothing -> pure Nothing
     -- The command is still paused when private network setup fails,
     -- so falling back cannot run it twice.
+    -- FIXME possibly use color (grey etc)?
     let unavailable reason
           | automatic && mode == PrivateNetwork = do
               warning $ "private networking is unavailable (" ++ takeWhile (/= '\n') reason ++
