@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: LGPL-2.1-or-later
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 
 module Main (main) where
 
@@ -28,10 +27,11 @@ import qualified System.Posix.IO as Posix
 import System.Posix.Temp (mkdtemp)
 import System.Posix.Terminal (openPseudoTerminal)
 #if MIN_VERSION_unix(2,8,0)
-import System.Posix.User.ByteString (UserEntry, GroupEntry)
-import System.Posix.User (pattern UserEntry, pattern GroupEntry, userName, groupName,
-                          getEffectiveGroupID, getEffectiveUserID,
-                          getUserEntryForID, getGroupEntryForID)
+import System.Posix.User.ByteString (UserEntry(UserEntry),
+                                     GroupEntry(GroupEntry))
+import System.Posix.User (userName, groupName, getEffectiveGroupID,
+                          getEffectiveUserID, getUserEntryForID,
+                          getGroupEntryForID)
 #else
 import System.Posix.User (UserEntry(..), GroupEntry(..), getEffectiveGroupID, getEffectiveUserID,
                           getUserEntryForID, getGroupEntryForID)
