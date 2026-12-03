@@ -1,5 +1,3 @@
-WIP (working title)
-
 # Workcell
 
 Workcell is a Linux CLI tool using Bubblewrap to setup Linux namespaces
@@ -75,8 +73,9 @@ for the invoking user and groups to read-only sandbox copies of
 ### Starting a workcell
 
 Run `workcell ...` to start a shell, or
-`workcell -- CMD ARG...` to run a command.
-(The `workcell run` subcommand is optional.)
+`workcell ... -- CMD ARG...` to run a command.
+
+The explicit `run` subcommand is optional:
 
 `$ workcell run --help`
 
@@ -116,22 +115,20 @@ Available options:
   -h,--help                Show this help text
 ```
 
-Note these works also without explicit `run`: the `run --help` output above
-is clearer than the earlier `workcell --help` output, which showed
-the other commands available.
+These work also without explicit `run`: the `workcell run --help` output
+here is clearer than the earlier `workcell --help` output, which showed
+also the other commands available.
 
-### `list` and `enter`
+In a rootful container where UID 0 lacks `CAP_SYS_ADMIN`, workcell asks
+bubblewrap to create a user namespace. The container must permit nested user
+namespaces and the required mounts. `--share-processes` can help when only
+private PID or `/proc` setup is blocked.
+
+### `list`
 
 Use `workcell list` to list running workcell sessions.
-Use `workcell enter [--root] [--dryrun] [SESSION] [-- COMMAND ARG...]`
-to join a session without sudo.
-The session ID is optional when starting a shell;
-supply an explicit ID when passing a command.
 
-Ending the original workcell session currently kills sessions entered through
-`enter`. Recommend running tmux inside workcell instead.
-
-`$ workcell list -h`
+`$ workcell list --help`
 
 ```
 Usage: workcell list
@@ -142,7 +139,19 @@ Available options:
   -h,--help                Show this help text
 ```
 
-`$ workcell enter -h`
+### `enter`
+
+Use `workcell enter [--root] [--dryrun] [SESSION] [-- COMMAND ARG...]`
+to join a session without sudo.
+The session ID is optional when starting a shell;
+supply an explicit ID when passing a command.
+
+Ending the original workcell session currently kills sessions entered through
+`enter`. Recommend running tmux inside workcell instead, if you need multiple
+sessions.
+
+
+`$ workcell enter --help`
 
 ```
 Usage: workcell enter [--dryrun] [--root] [SESSION [--] CMD ARG...]
@@ -211,11 +220,6 @@ Linux
 - bwrap (bubblewrap)
 - pasta (passt)
 - nsenter (util-linux)
-
-In a rootful container where UID 0 lacks `CAP_SYS_ADMIN`, workcell asks
-bubblewrap to create a user namespace. The container must permit nested user
-namespaces and the required mounts. `--share-processes` can help when only
-private PID or `/proc` setup is blocked.
 
 ## Installation
 
